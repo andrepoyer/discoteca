@@ -1,0 +1,16 @@
+{
+  "name": "Discoteca",
+  "short_name": "Discoteca",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111012",
+  "theme_color": "#111012",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "description": "Your record collection, your way. Organize your vinyl on top of your Discogs collection."
+}

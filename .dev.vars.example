@@ -1,0 +1,8 @@
+# Copy to ".dev.vars" to run locally (npm run dev). It stays out of git.
+# When deployed, the same names are secrets: npx wrangler secret put NAME
+
+# Personal Discogs token: https://www.discogs.com/settings/developers -> "Generate new token"
+DISCOGS_TOKEN=
+
+# Password to sign in to the app.
+APP_PASSWORD=

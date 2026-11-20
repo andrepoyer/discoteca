@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "discoteca",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  // Screens, CSS and JS are served straight from public/. The Worker only handles /api and /covers.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "discoteca",
+      // Replace with the id printed by: npx wrangler d1 create discoteca
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Optional: your Discogs username, only needed without a token (the collection must be public).
+    "DISCOGS_USERNAME": ""
+  },
+  "observability": {
+    "enabled": true
+  }
+  // Secrets (never in this file): DISCOGS_TOKEN and APP_PASSWORD.
+  // Deployed: npx wrangler secret put NAME. Locally: the .dev.vars file.
+}
