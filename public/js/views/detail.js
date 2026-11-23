@@ -1,4 +1,4 @@
-import { store, replaceItem, folderName, folderShelf, fieldName } from '../store.js';
+import { store, replaceItem, folderName, folderShelf, fieldName, isAdmin, whenItemsLoaded } from '../store.js';
 import { api, esc, num, fmtDate, relTime, toast, debounce, todayISO, artistNames } from '../util.js';
 import { t, locale, currency } from '../i18n.js';
 import { closeItem, replaceRoute } from '../router.js';
@@ -45,10 +45,11 @@ export function showDetail(id) {
   const quick = store.byId.get(id);
   modal.querySelector('.modal-body').innerHTML = quick ? skeleton(quick) : '<div class="detail"><div class="skeleton"></div></div>';
   modal.querySelector('.modal-panel').scrollTop = 0;
-  api(`/api/items/${id}`)
-    .then(async (full) => {
+  // A shared link can open a record before the list (and its folders, used as shelves) has loaded.
+  Promise.all([api(`/api/items/${id}`), whenItemsLoaded()])
+    .then(async ([full]) => {
       // No tracks or credits yet: the browser fetches them from Discogs right now.
-      if (full.detailMissing) {
+      if (full.detailMissing && isAdmin()) {
         try {
           full = await fetchItemDetail(id, full.releaseId);
         } catch (err) {
@@ -184,7 +185,7 @@ function videosHtml(list = []) {
     .join('')}</ul>`;
 }
 
-function playsHtml(plays) {
+function playsHtml(plays, canEdit = isAdmin()) {
   if (!plays.length) return `<p class="muted small" style="margin:0">${t('detail.noPlays')}</p>`;
   return `<ul class="plays">${plays
     .map(
@@ -192,7 +193,7 @@ function playsHtml(plays) {
       <li>
         <span class="when">${fmtDate(p.playedAt, true)}</span>
         <span class="muted small">${relTime(p.playedAt)}</span>
-        <button type="button" class="icon-btn" data-del-play="${p.id}" aria-label="${esc(t('detail.deletePlay'))}" title="${esc(t('detail.delete'))}">×</button>
+        ${canEdit ? `<button type="button" class="icon-btn" data-del-play="${p.id}" aria-label="${esc(t('detail.deletePlay'))}" title="${esc(t('detail.delete'))}">×</button>` : ''}
       </li>`,
     )
     .join('')}</ul>`;
@@ -266,7 +267,28 @@ function mineHtml(it) {
     </section>`;
 }
 
+function copyInfoHtml(it) {
+  const shelf = it.location || folderShelf(it.folderId);
+  const rows = [
+    shelf && [t('mine.shelf'), esc(shelf)],
+    it.position && [t('mine.position'), esc(it.position)],
+    it.tags.length && [t('mine.tags'), `<span class="tags-row">${it.tags.map((tag) => filterLink('tag', tag)).join('')}</span>`],
+    it.cleanedAt && [t('mine.cleanedAt'), fmtDate(it.cleanedAt)],
+  ].filter(Boolean);
+  if (!rows.length && !it.favorite) return '';
+  return `
+    <section class="section copy-info">
+      <div class="section-head">
+        <h3>${t('copy.title')}</h3>
+        <span class="spacer"></span>
+        ${it.favorite ? `<span class="fav-btn" aria-pressed="true">${t('mine.favOn')}</span>` : ''}
+      </div>
+      ${rows.length ? `<dl class="facts">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
+    </section>`;
+}
+
 function render() {
+  const admin = isAdmin();
   const it = data;
   const d = it.detail || {};
   const sub = [it.year, d.country, it.label && `${it.label}${it.catno ? ` — ${it.catno}` : ''}`].filter(Boolean);
@@ -290,7 +312,7 @@ function render() {
         <div class="detail-art-sticky">
           ${heroHtml(it)}
           <div class="play-box">
-            <button type="button" class="btn primary big" data-play>${t('detail.playNow')}</button>
+            ${admin ? `<button type="button" class="btn primary big" data-play>${t('detail.playNow')}</button>` : ''}
             <p class="muted small" id="play-summary" style="margin:0;text-align:center">${playSummary(it)}</p>
           </div>
           <a class="btn ghost" href="${esc(discogsUrl)}" target="_blank" rel="noopener noreferrer">${t('detail.openDiscogs')}</a>
@@ -306,22 +328,22 @@ function render() {
         </div>
         <dl class="facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
 
-        ${mineHtml(it)}
+        ${admin ? mineHtml(it) : copyInfoHtml(it)}
 
         ${it.detailError ? `<div class="notice error section">${esc(t('detail.tracksError', { msg: it.detailError }))}</div>` : ''}
 
         <section class="section">
           <div class="section-head"><h3>${t('detail.tracks')}</h3></div>
-          ${it.detail ? tracksHtml(d.tracklist) : it.detailError ? '' : `<p class="muted">${t('detail.noDetails')}</p>`}
+          ${it.detail ? tracksHtml(d.tracklist) : it.detailError ? '' : `<p class="muted">${t(admin ? 'detail.noDetails' : 'detail.notSynced')}</p>`}
         </section>
 
         <section class="section">
           <div class="section-head"><h3>${t('detail.plays')}</h3></div>
           <div id="plays">${playsHtml(it.playsList)}</div>
-          <div class="past-play">
+          ${admin ? `<div class="past-play">
             <input class="input" type="datetime-local" id="past-play-at" aria-label="${esc(t('detail.pastPlayLabel'))}">
             <button type="button" class="btn" data-past-play>${t('detail.pastPlayButton')}</button>
-          </div>
+          </div>` : ''}
         </section>
 
         <div class="section">
@@ -348,7 +370,22 @@ function render() {
       </div>
     </div>`;
 
-  bindDetail();
+  if (admin) bindDetail();
+  else bindLinks();
+}
+
+function followFilterLink(e) {
+  const link = e.target.closest('[data-filter-link]');
+  if (!link) return false;
+  // The link swaps the collection filters and closes the modal in place of the current history entry.
+  e.preventDefault();
+  const [, query] = link.getAttribute('href').split('?');
+  replaceRoute('collection', new URLSearchParams(query));
+  return true;
+}
+
+function bindLinks() {
+  modal.querySelector('.modal-body').addEventListener('click', followFilterLink);
 }
 
 function collect() {
@@ -486,13 +523,7 @@ function bindDetail() {
       }
       return;
     }
-    if (e.target.closest('[data-filter-link]')) {
-      // The link swaps the collection filters and closes the modal in place of the current history entry.
-      e.preventDefault();
-      const href = e.target.closest('a').getAttribute('href');
-      const [, query] = href.split('?');
-      replaceRoute('collection', new URLSearchParams(query));
-    }
+    followFilterLink(e);
   });
 }
 

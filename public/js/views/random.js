@@ -1,4 +1,4 @@
-import { store, onItems } from '../store.js';
+import { store, onItems, isAdmin } from '../store.js';
 import { esc, num, pref, setPref, decadeLabel, relTime, daysSince, toast } from '../util.js';
 import { t } from '../i18n.js';
 import { openItem } from '../router.js';
@@ -80,7 +80,7 @@ function pickHtml(it, n) {
           ${where}
           <p class="muted small" style="margin:12px 0 0">${last}</p>
           <div class="pick-actions">
-            <button type="button" class="btn primary big" data-listen>${t('random.listen')}</button>
+            ${isAdmin() ? `<button type="button" class="btn primary big" data-listen>${t('random.listen')}</button>` : ''}
             <button type="button" class="btn big" data-spin>${t('random.another')}</button>
             <button type="button" class="btn ghost big" data-open>${t('random.details')}</button>
           </div>
@@ -121,8 +121,8 @@ function emptyHtml() {
   return `
     <div class="stage-idle">
       <div class="big-disc"></div>
-      <p class="muted" style="margin:0">${t('random.importFirst')}</p>
-      <a class="btn primary" href="#/sync">${t('random.goSync')}</a>
+      <p class="muted" style="margin:0">${t(isAdmin() ? 'random.importFirst' : 'col.emptyPublic')}</p>
+      ${isAdmin() ? `<a class="btn primary" href="#/sync">${t('random.goSync')}</a>` : ''}
     </div>`;
 }
 

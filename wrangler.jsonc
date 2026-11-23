@@ -20,7 +20,12 @@
   ],
   "vars": {
     // Optional: your Discogs username, only needed without a token (the collection must be public).
-    "DISCOGS_USERNAME": ""
+    "DISCOGS_USERNAME": "",
+    // "true" lets anyone with the link browse the collection and the random picker, read-only.
+    // Stats, sync, editing and prices stay behind the password. Empty = the whole site needs it.
+    "PUBLIC_CATALOG": "",
+    // Name shown at the top of the site, e.g. "Jazz's records". Empty = "Discoteca".
+    "SITE_TITLE": ""
   },
   "observability": {
     "enabled": true

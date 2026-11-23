@@ -5,6 +5,7 @@ import { getSyncState, publicState, startSync, syncStep, saveDetailStmt } from '
 import {
   isAuthenticated, checkPassword, sessionCookie, clearSessionCookie, loginAllowed, recordFailure, clearFailures,
 } from './auth.js';
+import { isPublicCatalog, siteTitle } from './config.js';
 
 const LIST_SQL = `
 SELECT
@@ -30,11 +31,32 @@ const parse = (value, fallback) => {
   }
 };
 
-function toItem(row) {
+// Who is looking: the admins (signed in) see everything; visitors of a public catalog
+// don't even receive money, purchase details, personal notes or free-text Discogs fields.
+const ADMIN_VIEW = { admin: true };
+
+async function viewFor(env, admin) {
+  if (admin) return ADMIN_VIEW;
+  const rows = await all(env, "SELECT id FROM fields WHERE type = 'textarea'");
+  return { admin: false, hiddenFields: new Set(rows.map((r) => String(r.id))) };
+}
+
+function toItem(row, view = ADMIN_VIEW) {
   const notes = {};
   for (const n of parse(row.notes_json, [])) {
-    if (n.value) notes[n.field_id] = n.value;
+    if (n.value && (view.admin || !view.hiddenFields.has(String(n.field_id)))) notes[n.field_id] = n.value;
   }
+  const item = toFullItem(row, notes);
+  if (!view.admin) {
+    item.price = null;
+    item.purchasedAt = null;
+    item.purchasedWhere = null;
+    item.myNotes = null;
+  }
+  return item;
+}
+
+function toFullItem(row, notes) {
   return {
     id: row.instance_id,
     releaseId: row.release_id,
@@ -70,10 +92,10 @@ function toItem(row) {
   };
 }
 
-async function listItem(env, instanceId) {
+async function listItem(env, instanceId, view = ADMIN_VIEW) {
   const row = await first(env, `${LIST_SQL} WHERE i.instance_id = ?`, instanceId);
   if (!row) throw new HttpError(404, 'Record not found', 'not-found');
-  return toItem(row);
+  return toItem(row, view);
 }
 
 const playsFor = (env, instanceId) =>
@@ -85,7 +107,13 @@ async function ensureItem(env, instanceId) {
   }
 }
 
-async function status(env) {
+async function status(env, admin = true) {
+  const site = { admin, publicCatalog: isPublicCatalog(env), siteTitle: siteTitle(env) };
+  if (!admin) {
+    // Visitors only need to know the site is set up and how many records there are.
+    const { items } = await first(env, 'SELECT COUNT(*) AS items FROM items WHERE in_collection = 1');
+    return { ...site, configured: !!(env.DISCOGS_TOKEN || env.DISCOGS_USERNAME), counts: { items }, sync: { running: false } };
+  }
   const [counts, m, sync] = await Promise.all([
     first(
       env,
@@ -99,6 +127,7 @@ async function status(env) {
     getSyncState(env),
   ]);
   return {
+    ...site,
     configured: !!(env.DISCOGS_TOKEN || env.DISCOGS_USERNAME),
     hasToken: !!env.DISCOGS_TOKEN,
     username: env.DISCOGS_USERNAME || m.identity?.username || null,
@@ -163,7 +192,7 @@ async function saveExtras(env, instanceId, body) {
   return listItem(env, instanceId);
 }
 
-async function itemDetail(env, instanceId) {
+async function itemDetail(env, instanceId, view = ADMIN_VIEW) {
   const base = await first(
     env,
     'SELECT r.id, r.detail_fetched_at FROM items i JOIN releases r ON r.id = i.release_id WHERE i.instance_id = ?',
@@ -172,7 +201,7 @@ async function itemDetail(env, instanceId) {
   if (!base) throw new HttpError(404, 'Record not found', 'not-found');
 
   const [item, r, playsList] = await Promise.all([
-    listItem(env, instanceId),
+    listItem(env, instanceId, view),
     first(env, 'SELECT artists_json, labels_json, formats_json, detail_json, released FROM releases WHERE id = ?', base.id),
     playsFor(env, instanceId),
   ]);
@@ -252,16 +281,18 @@ async function login(env, request, url, body) {
 }
 
 // ---------- Routes ----------
+// access: 'open' (anyone), 'public' (anyone when PUBLIC_CATALOG is on, otherwise admins),
+// or admin-only when not set.
 
 const routes = [
-  { method: 'POST', re: /^\/api\/login$/, open: true, fn: ({ env, request, url, body }) => login(env, request, url, body) },
+  { method: 'POST', re: /^\/api\/login$/, access: 'open', fn: ({ env, request, url, body }) => login(env, request, url, body) },
   {
     method: 'POST',
     re: /^\/api\/logout$/,
-    open: true,
+    access: 'open',
     fn: ({ url }) => json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie(url.protocol === 'https:') }),
   },
-  { method: 'GET', re: /^\/api\/status$/, fn: ({ env }) => status(env) },
+  { method: 'GET', re: /^\/api\/status$/, access: 'public', fn: ({ env, admin }) => status(env, admin) },
   { method: 'POST', re: /^\/api\/sync$/, fn: async ({ env }) => (await startSync(env), status(env)) },
   {
     method: 'POST',
@@ -284,16 +315,23 @@ const routes = [
   {
     method: 'GET',
     re: /^\/api\/items$/,
-    fn: async ({ env }) => {
-      const [rows, folders, fields] = await Promise.all([
+    access: 'public',
+    fn: async ({ env, admin }) => {
+      const [rows, folders, fields, view] = await Promise.all([
         all(env, `${LIST_SQL} WHERE i.in_collection = 1`),
         all(env, 'SELECT id, name, count FROM folders ORDER BY id'),
         all(env, 'SELECT id, name, type FROM fields ORDER BY position, id'),
+        viewFor(env, admin),
       ]);
-      return { items: rows.map(toItem), folders, fields };
+      return { items: rows.map((row) => toItem(row, view)), folders, fields };
     },
   },
-  { method: 'GET', re: /^\/api\/items\/(\d+)$/, fn: ({ env, params }) => itemDetail(env, Number(params[0])) },
+  {
+    method: 'GET',
+    re: /^\/api\/items\/(\d+)$/,
+    access: 'public',
+    fn: async ({ env, params, admin }) => itemDetail(env, Number(params[0]), await viewFor(env, admin)),
+  },
   { method: 'PUT', re: /^\/api\/items\/(\d+)$/, fn: ({ env, params, body }) => saveExtras(env, Number(params[0]), body) },
   { method: 'POST', re: /^\/api\/items\/(\d+)\/detail$/, fn: ({ env, params, body }) => saveItemDetail(env, Number(params[0]), body) },
   { method: 'POST', re: /^\/api\/items\/(\d+)\/plays$/, fn: ({ env, params, body }) => addPlay(env, Number(params[0]), body) },
@@ -314,14 +352,16 @@ export async function handleApi(request, env, url) {
   if (!env.APP_PASSWORD) {
     return json({ error: 'Set the app password (APP_PASSWORD secret) first.', code: 'no-password' }, 503);
   }
-  if (!route.open && !(await isAuthenticated(request, env))) {
+  const admin = route.access === 'open' ? false : await isAuthenticated(request, env);
+  const allowed = route.access === 'open' || admin || (route.access === 'public' && isPublicCatalog(env));
+  if (!allowed) {
     return json({ error: 'Sign in to continue.', code: 'auth' }, 401);
   }
 
   try {
     const body = mutating ? await readJson(request) : null;
     const params = url.pathname.match(route.re).slice(1);
-    const result = await route.fn({ env, request, url, params, body });
+    const result = await route.fn({ env, request, url, params, body, admin });
     return result instanceof Response ? result : json(result);
   } catch (err) {
     if (!(err instanceof HttpError)) console.error(err);

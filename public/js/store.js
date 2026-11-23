@@ -25,6 +25,9 @@ export function onStatus(fn) {
 }
 
 const emitItems = () => itemListeners.forEach((fn) => fn());
+
+// Signed in with the password? Visitors of a public catalog are read-only.
+export const isAdmin = () => store.status?.admin === true;
 const emitStatus = () => statusListeners.forEach((fn) => fn(store.status));
 
 // Discogs folders (except "All" and "Uncategorized") count as the shelf when the
@@ -59,6 +62,11 @@ export async function loadStatus() {
   return store.status;
 }
 
+// Resolves once the collection list (with folders) has loaded, or after `ms` at most.
+let markLoaded;
+const loaded = new Promise((resolve) => (markLoaded = resolve));
+export const whenItemsLoaded = (ms = 4000) => Promise.race([loaded, new Promise((r) => setTimeout(r, ms))]);
+
 export async function loadItems() {
   const data = await api('/api/items');
   store.folders = data.folders;
@@ -66,6 +74,7 @@ export async function loadItems() {
   store.items = data.items.map(prepare);
   store.byId = new Map(store.items.map((it) => [it.id, it]));
   store.loaded = true;
+  markLoaded();
   emitItems();
 }
 
@@ -104,7 +113,7 @@ const DAY = 24 * 60 * 60 * 1000;
 // When the app opens: resume an interrupted sync, or run the daily one.
 export function autoSync() {
   const s = store.status;
-  if (!s?.configured) return;
+  if (!s?.configured || !isAdmin()) return;
   if (s.sync?.running) {
     watchSync();
     return;

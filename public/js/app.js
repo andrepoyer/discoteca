@@ -1,4 +1,4 @@
-import { loadStatus, loadItems, onStatus, autoSync } from './store.js';
+import { store, loadStatus, loadItems, onStatus, autoSync, isAdmin } from './store.js';
 import { parseHash, onNavigate } from './router.js';
 import { toast } from './util.js';
 import { t, lang } from './i18n.js';
@@ -7,16 +7,21 @@ import { randomView } from './views/random.js';
 import { statsView } from './views/stats.js';
 import { syncView } from './views/sync.js';
 import { showDetail, hideDetail } from './views/detail.js';
-import { showLogin } from './views/login.js';
+import { showLogin, loginView } from './views/login.js';
 
 const views = {
   collection: collectionView,
   random: randomView,
   stats: statsView,
   sync: syncView,
+  login: loginView,
 };
 
+// Screens only the admins (signed in with the password) can open.
+const ADMIN_ONLY = new Set(['stats', 'sync']);
+
 let current = { route: null, view: null };
+let title = 'Discoteca';
 
 // Static texts in index.html follow the app language.
 function translateShell() {
@@ -27,13 +32,32 @@ function translateShell() {
   document.querySelectorAll('.tabs a').forEach((a) => {
     a.textContent = t(`nav.${a.dataset.route}`);
   });
+  document.getElementById('login-link').textContent = t('nav.login');
+}
+
+// Site title, admin tabs and the "Sign in" link depend on who is looking.
+function applySite(status) {
+  title = status?.siteTitle || 'Discoteca';
+  document.querySelector('.brand-name').textContent = title;
+  const admin = isAdmin();
+  document.querySelectorAll('.tabs a[data-admin]').forEach((a) => {
+    a.hidden = !admin;
+  });
+  document.getElementById('login-link').hidden = admin || !status?.publicCatalog;
 }
 
 function onRoute() {
   const { route: asked, params } = parseHash();
-  const route = views[asked] ? asked : 'collection';
+  let route = views[asked] ? asked : 'collection';
   const record = Number(params.get('record')) || null;
   params.delete('record');
+
+  // Visitors asking for an admin screen get the sign-in screen, then go there.
+  if (ADMIN_ONLY.has(route) && !isAdmin()) {
+    params.set('next', route);
+    route = 'login';
+  }
+  if (route === 'login' && isAdmin()) route = 'collection';
 
   if (!record) hideDetail();
 
@@ -54,7 +78,7 @@ function onRoute() {
     if (a.dataset.route === route) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  document.title = route === 'collection' ? 'Discoteca' : `${t(`nav.${route}`)} · Discoteca`;
+  document.title = route === 'collection' ? title : `${t(`nav.${route}`)} · ${title}`;
 
   if (record) showDetail(record);
 }
@@ -62,7 +86,7 @@ function onRoute() {
 function renderPill(status) {
   const pill = document.getElementById('sync-pill');
   const s = status?.sync;
-  if (!s?.running) {
+  if (!s?.running || !isAdmin()) {
     pill.hidden = true;
     return;
   }
@@ -91,6 +115,12 @@ let locked = false;
 function lock(detail) {
   if (locked) return;
   locked = true;
+  // Public catalog: an expired admin session just falls back to the visitor view.
+  if (store.status?.publicCatalog && detail?.code === 'auth') {
+    location.hash = '#/login';
+    location.reload();
+    return;
+  }
   current.view?.destroy?.();
   current = { route: null, view: null };
   hideDetail();
@@ -107,6 +137,7 @@ async function boot() {
     if (locked) return;
     toast(t('app.serverError', { msg: err.message }));
   }
+  applySite(store.status);
 
   onNavigate(onRoute);
   window.addEventListener('popstate', () => !locked && onRoute());
@@ -117,7 +148,7 @@ async function boot() {
   try {
     await loadItems();
   } catch (err) {
-    toast(t('app.loadError', { msg: err.message }));
+    if (!locked) toast(t('app.loadError', { msg: err.message }));
   }
   autoSync();
 }

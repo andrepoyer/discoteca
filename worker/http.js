@@ -10,6 +10,8 @@ export const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'same-origin',
+  // A personal collection: reachable by link, not listed by search engines.
+  'X-Robots-Tag': 'noindex, nofollow',
 };
 
 export function json(data, status = 200, headers = {}) {

@@ -2,12 +2,13 @@ import { first } from './db.js';
 import { usableImage } from '../public/js/normalize.js';
 import { isAuthenticated } from './auth.js';
 import { SECURITY_HEADERS } from './http.js';
+import { isPublicCatalog } from './config.js';
 
 // /covers/:releaseId → redirects to the cover on Discogs, or draws a generic record.
 export async function serveCover(request, env, url) {
   const id = Number(url.pathname.match(/^\/covers\/(\d+)$/)?.[1]);
   if (!id) return new Response('Not found', { status: 404 });
-  if (!(await isAuthenticated(request, env))) return new Response('Sign in first', { status: 401 });
+  if (!isPublicCatalog(env) && !(await isAuthenticated(request, env))) return new Response('Sign in first', { status: 401 });
 
   const row = await first(env, 'SELECT cover_url, thumb_url FROM releases WHERE id = ?', id);
   const target = usableImage(row?.cover_url) || usableImage(row?.thumb_url);

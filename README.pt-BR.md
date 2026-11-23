@@ -87,9 +87,17 @@ Para rodar no computador, copie `.dev.vars.example` para `.dev.vars`, preencha e
 
 Hospedar em outro lugar exige adaptar a pasta `worker/`. A interface em `public/` é HTML, CSS e JavaScript puro.
 
+## Mostrar a coleção para os amigos (opcional)
+
+Por padrão, o site inteiro pede a senha. Com `PUBLIC_CATALOG` igual a `"true"` no `wrangler.jsonc`, qualquer pessoa com o link pode ver a coleção e usar o sorteio. Ela vê estantes, tags e quantas vezes cada disco foi ouvido, só para leitura.
+
+Números, sincronização e qualquer edição continuam atrás da senha, para você e para quem mais tiver a senha. O visitante nunca recebe o que envolve dinheiro, dados de compra ou anotações pessoais: quanto pagou, total investido, valor no Discogs, onde e quando comprou, suas notas e os campos de texto livre do Discogs. No topo fica um botão **Entrar** para os donos.
+
+`SITE_TITLE` define o nome no topo, por exemplo `"Discoteca da Jazz"`. O site pede para os buscadores não o indexarem, então só quem tem o link chega até ele.
+
 ## Privacidade
 
-- Cada cópia da Discoteca é privada, atrás da própria senha. Não existe servidor compartilhado nem conta para criar.
+- Cada cópia da Discoteca é sua, atrás da própria senha. Não existe servidor compartilhado nem conta para criar.
 - O token do Discogs fica guardado como segredo no servidor. Ele só é entregue a aparelhos que entraram com a senha, porque quem fala com o Discogs é o navegador.
 - Nada é enviado para lugar nenhum além do seu servidor e da API do Discogs.
 

@@ -87,9 +87,17 @@ To run it locally, copy `.dev.vars.example` to `.dev.vars`, fill it in, then run
 
 Hosting it somewhere else means adapting the `worker/` folder. The interface in `public/` is plain HTML, CSS and JavaScript.
 
+## Show your collection to friends (optional)
+
+By default the whole site asks for the password. Set `PUBLIC_CATALOG` to `"true"` in `wrangler.jsonc` and anyone with the link can browse your collection and use the random picker. They see shelves, tags and how many times each record was played, read-only.
+
+Stats, sync and all editing stay behind the password, for you (and whoever you share it with). Anything about money is never sent to visitors, and neither are purchase details or personal notes: price paid, total spent, Discogs value, where and when you bought it, your notes and free-text Discogs fields. A **Sign in** button sits at the top for the owners.
+
+`SITE_TITLE` sets the name at the top, for example `"Jazz's records"`. The site asks search engines not to index it, so only people with the link find it.
+
 ## Privacy
 
-- Each copy of Discoteca is private, behind its own password. There is no shared server and no account to create.
+- Each copy of Discoteca is yours, behind its own password. There is no shared server and no account to create.
 - Your Discogs token is stored as a server secret. It is only handed to devices that signed in with the password, because the browser is what talks to Discogs.
 - Nothing is sent anywhere except your own server and the Discogs API.
 

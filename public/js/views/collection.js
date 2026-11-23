@@ -1,4 +1,4 @@
-import { store, onItems, onStatus, folderName, startSync } from '../store.js';
+import { store, onItems, onStatus, folderName, startSync, isAdmin } from '../store.js';
 import { esc, norm, num, debounce, pref, setPref, decadeLabel, searchIcon } from '../util.js';
 import { t, locale } from '../i18n.js';
 import { replaceParams, openItem } from '../router.js';
@@ -153,6 +153,13 @@ function renderFilters() {
 
 function emptyCollection() {
   const status = store.status;
+  if (!isAdmin()) {
+    return `
+      <div class="empty">
+        <div class="empty-disc"></div>
+        <h2>${t('col.emptyPublic')}</h2>
+      </div>`;
+  }
   if (!status?.configured) {
     return `
       <div class="empty">

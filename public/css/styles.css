@@ -1144,3 +1144,23 @@ body.locked .sync-pill { display: none !important; }
 .login p { margin: 0; }
 .login .input { text-align: center; font-size: 16px; }
 .login-error { color: var(--danger); font-size: 14px; }
+
+/* ---------- Public catalog (visitors) ---------- */
+
+.login-link {
+  margin-left: auto;
+  font-size: 13px;
+  text-decoration: none;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  padding: 5px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.login-link:hover { color: var(--text); background: var(--surface-2); }
+.sync-pill:not([hidden]) + .login-link { margin-left: 0; }
+.login .back-link { font-size: 14px; color: var(--muted); }
+.login .back-link:hover { color: var(--text); }
+
+.copy-info .facts { margin: 0; }
+.copy-info .tags-row { display: flex; flex-wrap: wrap; gap: 6px; }
