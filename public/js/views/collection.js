@@ -1,7 +1,10 @@
 import { store, onItems, onStatus, folderName, startSync, isAdmin } from '../store.js';
 import { esc, norm, num, debounce, pref, setPref, decadeLabel, searchIcon } from '../util.js';
 import { t, locale } from '../i18n.js';
-import { replaceParams, openItem } from '../router.js';
+import { replaceParams, openItem, setBrowseList } from '../router.js';
+import { openScanner } from '../scanner.js';
+
+const cameraIcon = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8M10 8v8M13 8v8M16 8v8"/></svg>`;
 
 const cmp = (a, b) => (a || '').localeCompare(b || '', locale(), { numeric: true, sensitivity: 'base' });
 const byArtist = (a, b) => cmp(a.artistSort, b.artistSort) || (a.year || 9999) - (b.year || 9999) || cmp(a.title, b.title);
@@ -40,7 +43,22 @@ const TOGGLES = [
   { key: 'favorites', test: (it) => it.favorite },
   { key: 'unplayed', test: (it) => !it.plays },
   { key: 'noshelf', test: (it) => !it.shelf },
+  { key: 'queued', test: (it) => it.queuedAt, admin: true },
 ];
+
+// Toggles a visitor can use (the queue belongs to the owners).
+const visibleToggles = () => TOGGLES.filter((tg) => !tg.admin || isAdmin());
+
+// When the search matched a track (not the artist or title), the card says which one.
+function trackMatch(it, words) {
+  if (!words.length || !it.searchText) return '';
+  const head = norm(`${it.artist} ${it.title}`);
+  if (words.every((w) => head.includes(w))) return '';
+  return it.searchText.split(' · ').find((track) => {
+    const n = norm(track);
+    return words.every((w) => n.includes(w) || head.includes(w));
+  }) || '';
+}
 
 export function optionsFor(filter, items = store.items) {
   const counts = new Map();
@@ -93,7 +111,7 @@ function filtered() {
       const v = state.filters[f.key];
       if (v && !f.values(it).includes(v)) return false;
     }
-    for (const tg of TOGGLES) if (state.toggles.has(tg.key) && !tg.test(it)) return false;
+    for (const tg of visibleToggles()) if (state.toggles.has(tg.key) && !tg.test(it)) return false;
     return words.every((w) => it._search.includes(w));
   });
   return list.sort(SORTS[state.sort].fn);
@@ -108,6 +126,7 @@ function shell() {
         ${searchIcon}
         <input id="q" class="input" type="search" autocomplete="off" placeholder="${esc(t('col.searchPlaceholder'))}" value="${esc(state.q)}">
       </label>
+      <button type="button" class="btn scan-btn" data-scan title="${esc(t('scan.title'))}" aria-label="${esc(t('scan.title'))}">${cameraIcon}<span>${t('scan.button')}</span></button>
       <select id="sort" class="input" aria-label="${esc(t('col.sortLabel'))}">
         ${Object.keys(SORTS).map((k) => `<option value="${k}" ${k === state.sort ? 'selected' : ''}>${esc(t(`sort.${k}`))}</option>`).join('')}
       </select>
@@ -143,7 +162,7 @@ function renderFilters() {
         </select>
       </label>`;
   }).join('');
-  const toggles = TOGGLES.map(
+  const toggles = visibleToggles().map(
     (tg) =>
       `<button type="button" class="toggle" data-toggle="${tg.key}" aria-pressed="${state.toggles.has(tg.key)}">${t(`toggle.${tg.key}`)}</button>`,
   ).join('');
@@ -199,7 +218,8 @@ export function syncMessage(s) {
   }
 }
 
-function cardHtml(it) {
+function cardHtml(it, words = []) {
+  const track = trackMatch(it, words);
   const meta = [];
   if (it.favorite) meta.push(`<span class="fav" title="${esc(t('card.favorite'))}">★</span>`);
   if (it.year) meta.push(`<span>${it.year}</span>`);
@@ -211,17 +231,19 @@ function cardHtml(it) {
       <span class="card-text">
         <span class="card-title">${esc(it.title)}</span>
         <span class="card-artist">${esc(it.artist)}</span>
+        ${track ? `<span class="card-track">♪ ${esc(track)}</span>` : ''}
         <span class="card-meta">${meta.join('')}</span>
       </span>
     </button>`;
 }
 
-function rowHtml(it) {
+function rowHtml(it, words = []) {
+  const track = trackMatch(it, words);
   return `
     <tr data-id="${it.id}" tabindex="0">
       <td><img class="thumb" src="${it.cover}" alt="" loading="lazy" decoding="async"></td>
       <td>${esc(it.artist)}</td>
-      <td class="t-title">${it.favorite ? '<span style="color:var(--accent)">★</span> ' : ''}${esc(it.title)}</td>
+      <td class="t-title">${it.favorite ? '<span style="color:var(--accent)">★</span> ' : ''}${esc(it.title)}${track ? `<span class="card-track">♪ ${esc(track)}</span>` : ''}</td>
       <td class="num">${it.year || ''}</td>
       <td class="hide-sm">${esc(it.label || '')}${it.catno ? ` <span class="muted">· ${esc(it.catno)}</span>` : ''}</td>
       <td class="hide-sm">${esc(it.shelf || '')}${it.position ? ` <span class="muted">· ${esc(it.position)}</span>` : ''}</td>
@@ -250,6 +272,9 @@ function renderResults() {
   }
 
   const list = filtered();
+  const words = norm(state.q).split(/s+/).filter(Boolean);
+  // Arrows in the record detail walk this same list, in this order.
+  setBrowseList(list.map((it) => it.id));
   const total = store.items.length;
   count.textContent =
     list.length === total ? t('count.records', { n: total }) : t('count.recordsOf', { n: list.length, total: num(total) });
@@ -268,9 +293,9 @@ function renderResults() {
     state.mode === 'list'
       ? `<table class="table">
           <thead><tr><th></th><th>${t('col.th.artist')}</th><th>${t('col.th.title')}</th><th class="num">${t('col.th.year')}</th><th class="hide-sm">${t('col.th.label')}</th><th class="hide-sm">${t('col.th.shelf')}</th><th class="num hide-sm">${t('col.th.plays')}</th></tr></thead>
-          <tbody>${list.map(rowHtml).join('')}</tbody>
+          <tbody>${list.map((it) => rowHtml(it, words)).join('')}</tbody>
         </table>`
-      : `<div class="grid">${list.map(cardHtml).join('')}</div>`;
+      : `<div class="grid">${list.map((it) => cardHtml(it, words)).join('')}</div>`;
 }
 
 function clearAll() {
@@ -321,6 +346,10 @@ function bind() {
     }
     if (e.target.closest('[data-clear]')) {
       clearAll();
+      return;
+    }
+    if (e.target.closest('[data-scan]')) {
+      openScanner();
       return;
     }
     if (e.target.closest('[data-start-sync]')) {

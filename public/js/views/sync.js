@@ -58,6 +58,14 @@ function settingsHtml() {
       </div>
       <p class="muted small" style="margin:10px 0 14px">${t('settings.note')}</p>
       <button type="button" class="btn" data-logout>${t('settings.logout')}</button>
+    </div>
+    <div class="card-box" style="margin-top:16px">
+      <h2>${t('export.title')}</h2>
+      <p class="muted small" style="margin:0 0 14px">${t('export.text')}</p>
+      <div class="export-links">
+        <a class="btn" href="/api/export?format=csv" download>${t('export.csv')}</a>
+        <a class="btn" href="/api/export?format=json" download>${t('export.json')}</a>
+      </div>
     </div>`;
 }
 

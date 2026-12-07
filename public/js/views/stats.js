@@ -1,5 +1,5 @@
 import { store, onItems } from '../store.js';
-import { api, esc, num, money, discogsMoney, decadeLabel, relTime } from '../util.js';
+import { api, esc, num, money, discogsMoney, decadeLabel, relTime, daysSince } from '../util.js';
 import { t, locale } from '../i18n.js';
 import { openItem } from '../router.js';
 
@@ -57,6 +57,74 @@ function monthsHtml() {
     </section>`;
 }
 
+// ---------- Listening numbers (from every play, in this device's time zone) ----------
+
+const pad = (n) => String(n).padStart(2, '0');
+const localDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function listening() {
+  const every = (plays?.all || []).map(([itemId, at]) => [itemId, new Date(at)]).filter(([, d]) => !Number.isNaN(d.getTime()));
+  const days = new Set(every.map(([, d]) => localDay(d)));
+
+  // Current streak: consecutive days up to today (or yesterday, if nothing was played yet today).
+  let current = 0;
+  const cursor = new Date();
+  if (!days.has(localDay(cursor))) cursor.setDate(cursor.getDate() - 1);
+  while (days.has(localDay(cursor))) {
+    current++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  // Longest streak ever.
+  let longest = 0;
+  let run = 0;
+  let prev = null;
+  for (const day of [...days].sort()) {
+    const d = new Date(`${day}T12:00:00`);
+    run = prev && (d - prev) / 86400000 < 1.5 ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    prev = d;
+  }
+
+  const weekday = Array(7).fill(0);
+  const genres = new Map();
+  for (const [itemId, d] of every) {
+    weekday[d.getDay()]++;
+    for (const g of store.byId.get(itemId)?.genres || []) genres.set(g, (genres.get(g) || 0) + 1);
+  }
+  const dayName = (i) => new Date(2024, 0, 7 + i).toLocaleDateString(locale(), { weekday: 'short' }).replace('.', '');
+  return {
+    current,
+    longest,
+    weekday: weekday.map((n, i) => [dayName(i), n]),
+    genres: [...genres].sort((a, b) => b[1] - a[1]),
+    total: every.length,
+  };
+}
+
+// Records played before but not for the longest time.
+function forgottenHtml() {
+  const list = store.items.filter((i) => i.lastPlayed).sort((a, b) => a.lastPlayed.localeCompare(b.lastPlayed)).slice(0, 10);
+  if (!list.length) return '';
+  const yearAgo = store.items.filter((i) => i.lastPlayed && daysSince(i.lastPlayed) >= 365).length;
+  return `
+    <section class="stat-card">
+      <h3>${t('stats.forgotten')}</h3>
+      ${yearAgo ? `<p class="hint">${t('stats.forgottenYear', { n: yearAgo })}</p>` : ''}
+      <ul class="recent">
+        ${list
+          .map(
+            (it) => `
+            <li><button type="button" data-open="${it.id}">
+              <img src="${it.thumb}" alt="" loading="lazy">
+              <span class="r-title">${esc(it.title)} <span>· ${esc(it.artist)}</span></span>
+              <span class="r-when">${relTime(it.lastPlayed)}</span>
+            </button></li>`,
+          )
+          .join('')}
+      </ul>
+    </section>`;
+}
+
 function recentHtml() {
   if (!plays?.recent?.length) return '';
   return `
@@ -111,6 +179,7 @@ function render() {
     .slice(0, 10)
     .map((i) => [`${i.title} · ${i.artist}`, i.plays, i.id]);
 
+  const listen = listening();
   const decades = count((i) => (i.decade ? [String(i.decade)] : [])).sort((a, b) => Number(a[0]) - Number(b[0]));
   const addedByYear = count((i) => (i.added ? [i.added.slice(0, 4)] : [])).sort((a, b) => b[0].localeCompare(a[0]));
 
@@ -129,6 +198,7 @@ function render() {
       ${kpi(t('stats.spent'), priced.length ? money(invested) : '—', priced.length ? t('stats.withPrice', { n: priced.length }) : t('stats.fillPrice'))}
       ${value ? kpi(t('stats.discogsValue'), esc(discogsMoney(value.median)), t('stats.valueRange', { min: esc(discogsMoney(value.minimum)), max: esc(discogsMoney(value.maximum)) })) : ''}
       ${kpi(t('stats.organized'), `${locatedPct}%`, t('stats.withShelf', { n: located, total: items.length }), `<div class="progress"><span style="width:${locatedPct}%"></span></div>`)}
+      ${listen.total ? kpi(t('stats.streak'), t('stats.days', { n: listen.current }), t('stats.longestStreak', { n: listen.longest })) : ''}
     </div>
 
     <div class="stats-grid">
@@ -146,7 +216,10 @@ function render() {
       ${bars(t('stats.addedByYear'), addedByYear, { limit: 12 })}
       ${bars(t('stats.mostPlayed'), mostPlayed, { open: true })}
       ${monthsHtml()}
+      ${listen.total ? bars(t('stats.byWeekday'), listen.weekday, { limit: 7 }) : ''}
+      ${bars(t('stats.genresPlayed'), listen.genres, { key: 'genre', hint: t('stats.genresPlayedHint') })}
       ${recentHtml()}
+      ${forgottenHtml()}
     </div>`;
 }
 

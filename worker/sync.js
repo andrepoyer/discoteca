@@ -90,7 +90,7 @@ ON CONFLICT(instance_id) DO UPDATE SET
 
 const SAVE_DETAIL = `
 UPDATE releases SET
-  detail_json = ?, detail_fetched_at = ?, country = ?, released = ?,
+  detail_json = ?, detail_fetched_at = ?, country = ?, released = ?, search_text = ?, barcodes = ?,
   cover_url = CASE WHEN cover_url IS NULL OR cover_url = '' THEN ? ELSE cover_url END
 WHERE id = ?`;
 
@@ -115,13 +115,30 @@ function releaseStmt(env, r, updatedAt) {
   );
 }
 
+// Track titles (with sub-tracks) and barcodes, for searching the collection by them.
+function searchFields(slim) {
+  const titles = [];
+  for (const t of slim.tracklist || []) {
+    if (t.type_ !== 'heading' && t.title) titles.push(t.title);
+    for (const sub of t.sub_tracks || []) if (sub.title) titles.push(sub.title);
+  }
+  const barcodes = (slim.identifiers || [])
+    .filter((i) => i.type === 'Barcode')
+    .map((i) => String(i.value || '').replace(/D/g, ''))
+    .filter((v) => v.length >= 6);
+  return [str(titles.join(' · '), 20_000), str([...new Set(barcodes)].join(' '), 1000)];
+}
+
 // Stores a full release the browser fetched (404 = removed from Discogs).
 export function saveDetailStmt(env, releaseId, { status, slim, image } = {}) {
   const now = new Date().toISOString();
-  if (status === 404 || !slim) return stmt(env, SAVE_DETAIL, null, now, null, null, null, releaseId);
+  if (status === 404 || !slim) return stmt(env, SAVE_DETAIL, null, now, null, null, null, null, null, releaseId);
   const detail = JSON.stringify(slim);
   if (detail.length > 400_000) throw new Error('Detail too large');
-  return stmt(env, SAVE_DETAIL, detail, now, str(slim.country, 100), str(slim.released, 100), usableImage(str(image)), releaseId);
+  return stmt(
+    env, SAVE_DETAIL, detail, now, str(slim.country, 100), str(slim.released, 100), ...searchFields(slim),
+    usableImage(str(image)), releaseId,
+  );
 }
 
 // ---------- Applying what the browser brought ----------

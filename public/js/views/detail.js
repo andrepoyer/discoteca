@@ -1,7 +1,8 @@
 import { store, replaceItem, folderName, folderShelf, fieldName, isAdmin, whenItemsLoaded } from '../store.js';
 import { api, esc, num, fmtDate, relTime, toast, debounce, todayISO, artistNames } from '../util.js';
 import { t, locale, currency } from '../i18n.js';
-import { closeItem, replaceRoute } from '../router.js';
+import { closeItem, replaceRoute, neighbors, swapItem, recordLink } from '../router.js';
+import { isTV } from '../tv.js';
 import { fetchItemDetail } from '../discogs.js';
 
 let modal = null;
@@ -12,6 +13,13 @@ let tags = [];
 let save = null;
 let returnFocus = null;
 
+// While the record is open, the page behind it is inert: Tab and screen readers stay inside the dialog.
+function setBackgroundInert(on) {
+  for (const el of [document.querySelector('.topbar'), document.getElementById('view')]) {
+    if (el) el.inert = on;
+  }
+}
+
 function ensureModal() {
   if (modal) return;
   returnFocus = document.activeElement;
@@ -20,19 +28,60 @@ function ensureModal() {
   modal.innerHTML = `
     <div class="modal-panel" role="dialog" aria-modal="true" aria-label="${esc(t('detail.dialogLabel'))}">
       <button type="button" class="modal-close" aria-label="${esc(t('detail.close'))}">×</button>
+      <div class="detail-nav">
+        <button type="button" class="round-btn" data-prev aria-label="${esc(t('detail.prev'))}" title="${esc(t('detail.prev'))}">‹</button>
+        <button type="button" class="round-btn" data-next aria-label="${esc(t('detail.next'))}" title="${esc(t('detail.next'))}">›</button>
+      </div>
       <div class="modal-body"></div>
     </div>`;
   document.body.appendChild(modal);
   document.body.classList.add('modal-open');
+  setBackgroundInert(true);
   modal.addEventListener('click', (e) => {
+    if (e.target.closest('[data-prev]')) return step(-1);
+    if (e.target.closest('[data-next]')) return step(1);
     if (e.target === modal || e.target.closest('.modal-close')) closeItem();
+  });
+  // Swipe sideways on a phone to go to the next or previous record.
+  let touch = null;
+  modal.addEventListener('touchstart', (e) => {
+    touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  modal.addEventListener('touchend', (e) => {
+    if (!touch || e.target.closest('input, textarea, select, .tag-editor')) return;
+    const dx = e.changedTouches[0].clientX - touch.x;
+    const dy = e.changedTouches[0].clientY - touch.y;
+    touch = null;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 50) step(dx < 0 ? 1 : -1);
   });
   modal.querySelector('.modal-close').focus();
 }
 
+// Next or previous record in the list the detail was opened from (collection order, shelf...).
+function step(dir) {
+  if (!openId) return;
+  const { prev, next } = neighbors(openId);
+  const target = dir < 0 ? prev : next;
+  if (target) swapItem(target);
+}
+
+function updateNav() {
+  if (!modal) return;
+  const { prev, next } = neighbors(openId);
+  modal.querySelector('[data-prev]').disabled = !prev;
+  modal.querySelector('[data-next]').disabled = !next;
+  modal.querySelector('.detail-nav').hidden = !prev && !next;
+}
+
 function onKey(e) {
-  if (e.key === 'Escape' && modal && !e.target.matches('input, textarea, select')) closeItem();
-  if (e.key === 'Escape' && modal && e.target.matches('input, textarea, select')) e.target.blur();
+  const typing = e.target instanceof Element && e.target.matches('input, textarea, select');
+  if (modal && !typing && !isTV && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    step(e.key === 'ArrowLeft' ? -1 : 1);
+    return;
+  }
+  if (e.key === 'Escape' && modal && !typing) closeItem();
+  if (e.key === 'Escape' && modal && typing) e.target.blur();
 }
 document.addEventListener('keydown', onKey);
 
@@ -45,6 +94,7 @@ export function showDetail(id) {
   const quick = store.byId.get(id);
   modal.querySelector('.modal-body').innerHTML = quick ? skeleton(quick) : '<div class="detail"><div class="skeleton"></div></div>';
   modal.querySelector('.modal-panel').scrollTop = 0;
+  updateNav();
   // A shared link can open a record before the list (and its folders, used as shelves) has loaded.
   Promise.all([api(`/api/items/${id}`), whenItemsLoaded()])
     .then(async ([full]) => {
@@ -73,6 +123,7 @@ export function hideDetail() {
   save = null;
   modal.remove();
   modal = null;
+  setBackgroundInert(false);
   openId = null;
   data = null;
   document.body.classList.remove('modal-open');
@@ -105,6 +156,23 @@ const filterLink = (key, value, cls = '') =>
 function stars(n) {
   if (!n) return `<span class="muted">${t('detail.noRating')}</span>`;
   return `<span style="color:var(--accent);letter-spacing:2px">${'★'.repeat(n)}</span><span class="muted" style="letter-spacing:2px">${'★'.repeat(5 - n)}</span>`;
+}
+
+const queueLabel = (it) => (it.queuedAt ? t('queue.inQueue') : t('queue.add'));
+
+// Phone: the system share sheet. Elsewhere: copy the record's link.
+async function shareRecord(it) {
+  const url = recordLink(it.id);
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      await navigator.share({ title: `${it.artist} — ${it.title}`, url });
+      return;
+    }
+    await navigator.clipboard.writeText(url);
+    toast(t('detail.linkCopied'));
+  } catch (err) {
+    if (err?.name !== 'AbortError') toast(url);
+  }
 }
 
 function playSummary(it) {
@@ -224,7 +292,7 @@ function mineHtml(it) {
         <span class="spacer"></span>
         <button type="button" class="fav-btn" id="fav" aria-pressed="${it.favorite}">${it.favorite ? t('mine.favOn') : t('mine.favOff')}</button>
       </div>
-      <form class="form-grid" id="mine-form" autocomplete="off" onsubmit="return false">
+      <form class="form-grid" id="mine-form" autocomplete="off">
         <div class="field">
           <label for="f-location">${t('mine.shelf')}</label>
           <input class="input" id="f-location" name="location" list="dl-locations" value="${esc(it.location || '')}" placeholder="${esc(fromFolder ? t('mine.shelfFromFolder', { folder: fromFolder }) : t('mine.shelfPlaceholder'))}">
@@ -314,8 +382,12 @@ function render() {
           <div class="play-box">
             ${admin ? `<button type="button" class="btn primary big" data-play>${t('detail.playNow')}</button>` : ''}
             <p class="muted small" id="play-summary" style="margin:0;text-align:center">${playSummary(it)}</p>
+            ${admin ? `<button type="button" class="btn" data-queue aria-pressed="${!!it.queuedAt}">${queueLabel(it)}</button>` : ''}
           </div>
-          <a class="btn ghost" href="${esc(discogsUrl)}" target="_blank" rel="noopener noreferrer">${t('detail.openDiscogs')}</a>
+          <div class="detail-links">
+            <a class="btn ghost" href="${esc(discogsUrl)}" target="_blank" rel="noopener noreferrer">${t('detail.openDiscogs')}</a>
+            <button type="button" class="btn ghost" data-share>${t('detail.share')}</button>
+          </div>
         </div>
       </div>
       <div class="detail-info">
@@ -385,7 +457,13 @@ function followFilterLink(e) {
 }
 
 function bindLinks() {
-  modal.querySelector('.modal-body').addEventListener('click', followFilterLink);
+  modal.querySelector('.modal-body').addEventListener('click', (e) => {
+    if (e.target.closest('[data-share]')) {
+      shareRecord(data);
+      return;
+    }
+    followFilterLink(e);
+  });
 }
 
 function collect() {
@@ -427,6 +505,8 @@ function bindDetail() {
   }, 600);
 
   const form = modal.querySelector('#mine-form');
+  // Enter in a field must not submit (and reload) the page; everything saves as you type.
+  form.addEventListener('submit', (e) => e.preventDefault());
   const changed = () => {
     setSaveState('pending');
     save();
@@ -513,11 +593,47 @@ function bindDetail() {
       modal.querySelector('#past-play-at').value = '';
       return;
     }
+    if (e.target.closest('[data-share]')) {
+      shareRecord(data);
+      return;
+    }
+    const queueBtn = e.target.closest('[data-queue]');
+    if (queueBtn) {
+      const on = queueBtn.getAttribute('aria-pressed') !== 'true';
+      queueBtn.disabled = true;
+      try {
+        const item = await api(`/api/items/${id}/queue`, { method: on ? 'POST' : 'DELETE' });
+        replaceItem(item);
+        if (data?.id === id) data.queuedAt = item.queuedAt;
+        queueBtn.setAttribute('aria-pressed', String(!!item.queuedAt));
+        queueBtn.textContent = queueLabel(item);
+        toast(item.queuedAt ? t('queue.added') : t('queue.removed'));
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        queueBtn.disabled = false;
+      }
+      return;
+    }
     const del = e.target.closest('[data-del-play]');
     if (del) {
       try {
         const res = await api(`/api/plays/${del.dataset.delPlay}`, { method: 'DELETE' });
         applyPlays(res);
+        // Deleted by mistake? Undo puts the same play back.
+        const { removed } = res;
+        toast(t('detail.playDeleted'), {
+          action: {
+            label: t('undo'),
+            onClick: async () => {
+              try {
+                applyPlays(await api(`/api/items/${id}/plays`, { method: 'POST', body: removed }));
+              } catch (err) {
+                toast(err.message);
+              }
+            },
+          },
+        });
       } catch (err) {
         toast(err.message);
       }
@@ -530,6 +646,12 @@ function bindDetail() {
 function applyPlays(res) {
   replaceItem(res.item);
   if (!modal || !data) return;
+  data.queuedAt = res.item.queuedAt;
+  const queueBtn = modal.querySelector('[data-queue]');
+  if (queueBtn) {
+    queueBtn.setAttribute('aria-pressed', String(!!res.item.queuedAt));
+    queueBtn.textContent = queueLabel(res.item);
+  }
   data.plays = res.item.plays;
   data.lastPlayed = res.item.lastPlayed;
   data.playsList = res.plays;

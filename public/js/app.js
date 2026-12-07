@@ -1,9 +1,11 @@
-import { store, loadStatus, loadItems, onStatus, autoSync, isAdmin } from './store.js';
+import './tv.js';
+import { store, loadStatus, loadItems, onStatus, autoSync, isAdmin, cachedStatus, showCachedItems, resetItems, clearCache } from './store.js';
 import { parseHash, onNavigate } from './router.js';
 import { toast } from './util.js';
 import { t, lang } from './i18n.js';
 import { collectionView } from './views/collection.js';
 import { randomView } from './views/random.js';
+import { shelvesView } from './views/shelves.js';
 import { statsView } from './views/stats.js';
 import { syncView } from './views/sync.js';
 import { showDetail, hideDetail } from './views/detail.js';
@@ -11,6 +13,7 @@ import { showLogin, loginView } from './views/login.js';
 
 const views = {
   collection: collectionView,
+  shelves: shelvesView,
   random: randomView,
   stats: statsView,
   sync: syncView,
@@ -121,36 +124,70 @@ function lock(detail) {
     location.reload();
     return;
   }
+  clearCache();
   current.view?.destroy?.();
   current = { route: null, view: null };
   hideDetail();
   showLogin(detail);
 }
 
+// Mounts the current screen again (after who is looking changed).
+function remount() {
+  current.view?.destroy?.();
+  current = { route: null, view: null };
+  onRoute();
+}
+
 async function boot() {
   translateShell();
   window.addEventListener('auth-required', (e) => lock(e.detail));
-
-  try {
-    await loadStatus();
-  } catch (err) {
-    if (locked) return;
-    toast(t('app.serverError', { msg: err.message }));
-  }
-  applySite(store.status);
-
   onNavigate(onRoute);
   window.addEventListener('popstate', () => !locked && onRoute());
   window.addEventListener('hashchange', () => !locked && onRoute());
   onStatus(renderPill);
-  onRoute();
+
+  // Instant start: the last status and collection saved on this device show right away.
+  const saved = cachedStatus();
+  if (saved) {
+    store.status = saved;
+    applySite(saved);
+    showCachedItems();
+    onRoute();
+  }
+
+  let fresh = null;
+  try {
+    fresh = await loadStatus();
+  } catch (err) {
+    if (locked) return;
+    toast(saved ? t('app.offline') : t('app.serverError', { msg: err.message }));
+  }
+  if (fresh) {
+    applySite(fresh);
+    const changed = saved && (saved.admin !== fresh.admin || saved.publicCatalog !== fresh.publicCatalog);
+    if (changed) {
+      resetItems();
+      showCachedItems();
+      remount();
+    } else if (!saved) {
+      onRoute();
+    } else {
+      renderPill(fresh);
+    }
+  } else if (!saved) {
+    applySite(null);
+    onRoute();
+  }
 
   try {
     await loadItems();
   } catch (err) {
-    if (!locked) toast(t('app.loadError', { msg: err.message }));
+    if (!locked && !(saved && store.loaded)) toast(t('app.loadError', { msg: err.message }));
   }
   autoSync();
+
+  // Keeps the screens available offline (network first, saved copy when there is no network).
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
 boot();

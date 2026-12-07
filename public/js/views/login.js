@@ -1,4 +1,5 @@
 import { api, esc } from '../util.js';
+import { clearCache } from '../store.js';
 import { t } from '../i18n.js';
 
 function formHtml({ back }) {
@@ -26,6 +27,7 @@ function bindForm(root, next) {
     errorEl.hidden = true;
     try {
       await api('/api/login', { method: 'POST', body: { password: form.password.value } });
+      clearCache();
       if (next) location.hash = `#/${next}`;
       location.reload();
     } catch (err) {
@@ -79,6 +81,7 @@ export const loginView = {
 
 export async function logout() {
   await api('/api/logout', { method: 'POST' }).catch(() => {});
+  clearCache();
   location.hash = '#/collection';
   location.reload();
 }

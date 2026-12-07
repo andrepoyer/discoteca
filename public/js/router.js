@@ -53,3 +53,31 @@ export function closeItem() {
   history.replaceState(null, '', build(route, params));
   handler();
 }
+
+// ---------- Walking records in the detail ----------
+// The screen that lists records (collection, shelves) says which records, in which order;
+// the detail's arrows and swipes walk that list.
+
+let browseList = [];
+
+export function setBrowseList(ids) {
+  browseList = ids;
+}
+
+export function neighbors(id) {
+  const i = browseList.indexOf(id);
+  if (i < 0) return { prev: null, next: null };
+  return { prev: browseList[i - 1] ?? null, next: browseList[i + 1] ?? null };
+}
+
+// Shows another record in the open detail, replacing the history entry (Back still closes it).
+export function swapItem(id) {
+  const { route, params } = parseHash();
+  params.set('record', id);
+  history.replaceState(history.state, '', build(route, params));
+  handler();
+}
+
+export function recordLink(id) {
+  return `${location.origin}${location.pathname}#/collection?record=${id}`;
+}

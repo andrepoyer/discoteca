@@ -111,29 +111,45 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   const res = await fetch(path, opts);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(errorMessage(data.code, data.error || `HTTP ${res.status}`));
-    err.status = res.status;
-    err.code = data.code;
-    // Session expired or no password configured: the app switches to the sign-in screen.
-    if (data.code === 'auth' || data.code === 'no-password') {
-      window.dispatchEvent(new CustomEvent('auth-required', { detail: { code: data.code, message: err.message } }));
-    }
-    throw err;
-  }
+  if (!res.ok) throw apiError(res, data);
   return data;
 }
 
+// The error for a failed API response. Session expired or no password configured: the app
+// switches to the sign-in screen.
+export function apiError(res, data = {}) {
+  const err = new Error(errorMessage(data.code, data.error || `HTTP ${res.status}`));
+  err.status = res.status;
+  err.code = data.code;
+  if (data.code === 'auth' || data.code === 'no-password') {
+    window.dispatchEvent(new CustomEvent('auth-required', { detail: { code: data.code, message: err.message } }));
+  }
+  return err;
+}
+
 let toastTimer;
-export function toast(message) {
+// A short message at the bottom. With `action` ({ label, onClick }) it carries a button (Undo) and stays longer.
+export function toast(message, { action } = {}) {
   const el = document.getElementById('toast');
-  el.textContent = message;
+  el.replaceChildren(document.createTextNode(message));
+  if (action) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = action.label;
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      el.hidden = true;
+      action.onClick();
+    });
+    el.append(btn);
+  }
   el.hidden = false;
   el.style.animation = 'none';
   void el.offsetWidth;
   el.style.animation = '';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 2800);
+  toastTimer = setTimeout(() => (el.hidden = true), action ? 6500 : 2800);
 }
 
 export function debounce(fn, ms) {

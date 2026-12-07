@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Discoteca for Samsung TVs (Tizen): an app with its own icon that opens your site in TV mode (?tv=1).
+  index.html moves to the site; Back at the collection comes back to index.html, which closes the app.
+  The site address placeholders are filled in by build.py. The package id has to be exactly 10 letters or digits;
+  the app id is package + "." + name.
+-->
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="__SITE__/tv" version="1.0.0" viewmodes="maximized">
+    <tizen:application id="DiscotecaT.Discoteca" package="DiscotecaT" required_version="2.3"/>
+    <name>Discoteca</name>
+    <author href="__SITE__">Discoteca</author>
+    <description>Your record collection, on the TV.</description>
+    <content src="index.html"/>
+    <icon src="icon.png"/>
+    <feature name="http://tizen.org/feature/screen.size.all"/>
+    <access origin="*" subdomains="true"/>
+    <tizen:allow-navigation>__HOST__</tizen:allow-navigation>
+    <tizen:privilege name="http://tizen.org/privilege/internet"/>
+    <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
+    <tizen:profile name="tv-samsung"/>
+    <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+</widget>

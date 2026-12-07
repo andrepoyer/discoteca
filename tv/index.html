@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, height=1080">
+<title>Discoteca</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111012; color: #a39e95; font-family: system-ui, sans-serif; }
+  .wrap { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 36px; }
+  .disc { width: 220px; height: 220px; border-radius: 50%; animation: spin 2.4s linear infinite;
+    background: radial-gradient(circle, #141416 0 6%, #e9a23b 6.5% 37%, #141416 38% 55%, #2a2a2e 56% 57%, #141416 58% 69%,
+      #2a2a2e 70% 71%, #141416 72% 83%, #2a2a2e 84% 85%, #141416 86% 100%); }
+  .msg { font-size: 34px; letter-spacing: 0.02em; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap"><div class="disc"></div><div class="msg" id="msg">Discoteca</div></div>
+<script>
+  // Opens the catalog in TV mode. Coming back here (Back at the collection, or the site out of reach) closes the app.
+  (function () {
+    var SITE = '__SITE__/?tv=1#/collection';
+    var FLAG = 'discoteca.left';
+    var OFFLINE = /^pt/i.test(navigator.language || '') ? 'Sem internet: confira a rede da TV.' : 'No internet: check the TV network.';
+
+    function exit() {
+      try { window.tizen.application.getCurrentApplication().exit(); } catch (e) { window.close(); }
+    }
+
+    window.addEventListener('pageshow', function () {
+      if (sessionStorage.getItem(FLAG) === '1') {
+        sessionStorage.removeItem(FLAG);
+        exit();
+        return;
+      }
+      sessionStorage.setItem(FLAG, '1');
+      if (!navigator.onLine) document.getElementById('msg').textContent = OFFLINE;
+      setTimeout(function () { location.href = SITE; }, 300);
+    });
+
+    // Back while this page shows (the site still loading, or no internet): close.
+    document.addEventListener('keydown', function (e) {
+      if (e.keyCode === 10009 || e.keyCode === 27) exit();
+    });
+  })();
+</script>
+</body>
+</html>

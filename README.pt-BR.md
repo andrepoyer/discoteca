@@ -17,7 +17,8 @@ A sincronização **só lê** do Discogs. Nada é alterado na sua conta.
 ### Navegar pela coleção
 
 - Parede de capas ou lista compacta.
-- Busca instantânea por artista, título, gravadora, número de catálogo, tags e notas. A tecla `/` vai direto para a busca.
+- Busca instantânea por artista, título, **nome de faixa**, gravadora, número de catálogo, tags e notas. Busque uma música e o cartão mostra qual faixa bateu. A tecla `/` vai direto para a busca.
+- **Já tenho esse?** Na loja ou na feira, leia o código de barras com a câmera do celular (ou digite os números) e veja na hora se o disco já está na coleção.
 - Filtros por gênero, estilo, década, formato, estante, tag, país e pasta do Discogs, mais atalhos para favoritos, nunca ouvidos e discos sem estante.
 - Ordenação por adicionados recentemente, artista, título, ano, mais ouvidos, há mais tempo sem ouvir, estante ou nota no Discogs.
 - Os filtros ficam no endereço da página, então dá para salvar uma busca nos favoritos do navegador.
@@ -27,15 +28,20 @@ A sincronização **só lê** do Discogs. Nada é alterado na sua conta.
 - Faixas separadas por lado, créditos, código de barras e matriz, notas do lançamento e vídeos.
 - Quantas pessoas têm, querem ou estão vendendo no Discogs.
 - **Meus dados**: estante e posição, quanto pagou, onde e quando comprou, última limpeza, favorito, tags e notas livres. Salva sozinho enquanto você digita.
-- **Audições**: toque em "Ouvi agora" ou registre uma audição antiga com a data. O histórico fica no disco.
+- **Audições**: toque em "Ouvi agora" ou registre uma audição antiga com a data. O histórico fica no disco, e uma audição apagada por engano pode ser desfeita.
+- Vá para o disco anterior ou o próximo pelas setas, pelo teclado ou deslizando no celular, na ordem da tela de onde você veio. **Compartilhar** envia o link do disco.
 
 ### Suas pastas do Discogs viram estantes
 
 Se você já usa pastas do Discogs como lugares físicos ("Estante 1", "Caixote", "Sala"), a Discoteca usa a pasta como estante automaticamente. Mudou o disco de pasta no Discogs? A estante atualiza na próxima sincronização. Se você digitar uma estante no app, ela vale mais que a pasta.
 
+A tela **Estantes** mostra cada estante como uma prateleira de capas, na ordem da posição, para achar o disco no móvel.
+
 ### O que tocar hoje?
 
 Deixe a coleção escolher. Dá para restringir por gênero, estilo, década, estante, tag ou "sem ouvir há 3+ meses". O app mostra de qual estante tirar o disco e registra a audição com um toque.
+
+Marque discos para **ouvir depois** e eles ficam numa fila nesta tela; o sorteio pode sair só da fila. Ouvir um disco tira ele da fila.
 
 ### Números
 
@@ -46,9 +52,15 @@ Discos por década, gênero, estilo, artista, gravadora, país, formato e estant
 
 Clique em qualquer barra para ver aqueles discos.
 
+Também tem números de escuta: sequência de dias ouvindo, audições por dia da semana, os gêneros que você mais ouve (por audição, não por quantidade de discos) e os discos há mais tempo sem ouvir. Tudo que é seu pode ser exportado em CSV ou JSON na tela Sincronizar.
+
 ### No celular
 
-O layout funciona no celular e dá para adicionar à tela inicial como um app. Suas anotações ficam no servidor, então celular e computador mostram sempre o mesmo.
+O layout funciona no celular e dá para adicionar à tela inicial como um app. Suas anotações ficam no servidor, então celular e computador mostram sempre o mesmo. O app guarda no aparelho a última coleção que viu, então abre na hora, até sem internet, e depois busca só o que mudou.
+
+### Na TV
+
+Abra o site com `?tv=1` (ou pelo navegador da TV) e ele entra num modo de controle remoto: as setas andam entre os discos, OK abre, Voltar fecha. Para TVs Samsung, a pasta `tv/` tem um app Tizen com ícone próprio: `python tv/build.py https://seu-site` monta o pacote.
 
 ### Inglês e português
 

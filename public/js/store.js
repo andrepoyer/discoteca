@@ -1,4 +1,5 @@
-import { api, norm, toast } from './util.js';
+import { api, norm, toast, apiError } from './util.js';
+import { rowToItem, rowFromArray } from './items.js';
 import { t } from './i18n.js';
 import { runCall } from './discogs.js';
 
@@ -51,15 +52,61 @@ function prepare(item) {
       Object.values(item.notes || {}).join(' '),
       item.myNotes,
       item.purchasedWhere,
+      item.searchText,
+      item.barcodes,
     ].join(' '),
   );
   return item;
 }
 
+// ---------- Copy kept on this device ----------
+// The app opens with the last status and collection it saw, right away (even offline), and then
+// asks the server only for what changed.
+
+const STATUS_KEY = 'discoteca:cache:status';
+const itemsKey = (admin) => `discoteca:cache:items:${admin ? 'a' : 'p'}`;
+
+function readCache(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full or blocked: the app still works, just without the instant start */
+  }
+}
+
+export function clearCache() {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('discoteca:cache:')) localStorage.removeItem(key);
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+export const cachedStatus = () => readCache(STATUS_KEY);
+
 export async function loadStatus() {
   store.status = await api('/api/status');
+  writeCache(STATUS_KEY, store.status);
   emitStatus();
   return store.status;
+}
+
+function hydrate(data) {
+  store.folders = data.folders;
+  store.fields = data.fields;
+  store.items = data.rows.map((values) => prepare(rowToItem(rowFromArray(data.cols, values))));
+  store.byId = new Map(store.items.map((it) => [it.id, it]));
+  store.loaded = true;
+  markLoaded();
+  emitItems();
 }
 
 // Resolves once the collection list (with folders) has loaded, or after `ms` at most.
@@ -67,15 +114,33 @@ let markLoaded;
 const loaded = new Promise((resolve) => (markLoaded = resolve));
 export const whenItemsLoaded = (ms = 4000) => Promise.race([loaded, new Promise((r) => setTimeout(r, ms))]);
 
+// Shows the collection saved on this device (if any) without waiting for the network.
+export function showCachedItems() {
+  const cached = readCache(itemsKey(isAdmin()));
+  if (cached?.data?.rows && !store.loaded) hydrate(cached.data);
+}
+
+// Forgets the list on screen, e.g. when who is looking changed (admin ↔ visitor).
+export function resetItems() {
+  store.items = [];
+  store.byId = new Map();
+  store.loaded = false;
+}
+
+// Asks the server only for what changed: 304 keeps the list on screen, 200 replaces it.
 export async function loadItems() {
-  const data = await api('/api/items');
-  store.folders = data.folders;
-  store.fields = data.fields;
-  store.items = data.items.map(prepare);
-  store.byId = new Map(store.items.map((it) => [it.id, it]));
-  store.loaded = true;
-  markLoaded();
-  emitItems();
+  const key = itemsKey(isAdmin());
+  const cached = readCache(key);
+  if (cached?.data?.rows && !store.loaded) hydrate(cached.data);
+  const res = await fetch('/api/items', {
+    headers: cached?.etag && store.loaded ? { 'If-None-Match': cached.etag } : {},
+    cache: 'no-store',
+  });
+  if (res.status === 304) return;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw apiError(res, data);
+  hydrate(data);
+  writeCache(key, { etag: res.headers.get('ETag'), data });
 }
 
 export function replaceItem(item) {
